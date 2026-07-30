@@ -19,7 +19,8 @@ class UserException extends \yii\base\UserException {
 	 * @param array $options : Associative array with any of these options:
 	 *   - `register` : Boolean. Default: true
 	 *   - `notify` : Possible values: `developer` or `sysadmin`. Default: false
-	 *   - `terminate` : Boolean. Default: true
+	 *   - `safeMessage` : Safe and brief error message. String or boolean `true`. When `notify` is enabled this is included in the notification. Set to `true` to use the error message itself (only do this if the message is safe to expose, eg. doesn't contain sensitive data). Default: null
+	 *   - `terminate` : Terminate script execution? Boolean. Default: true
 	 *   - `silent` : Should error be silent if `terminate` is `false`? If set to false a Bootstrap alert will be echoed. Default: true
 	 *   - `severe` : Suggested values: `ERROR`, `CRITICAL ERROR`, `WARNING`, `INFO`. Any value will actually be accepted. Default: `ERROR`
 	 *   - `expire` : Number of days after which the error expires and record deleted. Default: false
@@ -54,6 +55,7 @@ class UserException extends \yii\base\UserException {
 		//  set default
 		$register = true;
 		$notify = false;
+		$safeMessage = null;
 		$terminate = true;
 		$silent = true;
 		$severe = 'ERROR';
@@ -79,6 +81,7 @@ class UserException extends \yii\base\UserException {
 			if (array_key_exists('developerEmail', $options) && $options['developerEmail']) $developerEmail = $options['developerEmail'];
 			if (array_key_exists('adminEmail', $options) && $options['adminEmail']) $adminEmail = $options['adminEmail'];
 			if (array_key_exists('databaseTable', $options) && $options['databaseTable']) $databaseTable = $options['databaseTable'];
+			if (array_key_exists('safeMessage', $options) && ($options['safeMessage'] === true || is_string($options['safeMessage']))) $safeMessage = $options['safeMessage'];
 		}
 
 
@@ -267,7 +270,7 @@ class UserException extends \yii\base\UserException {
 				$dbConn->createCommand("INSERT INTO `". $databaseTable ."` SET err_code = :code, err_msg = :msg, err_details = :details, err_timestamp = :timestamp, err_url = :url, err_request = :request, err_stack = :stack, err_userID = :userID, err_user_name = :user_name, err_expire_days = :expire_days",
 					[
 						'code' => $this->errorCode,
-						'msg' => $messageString,
+						'msg' => ($safeMessage && $safeMessage !== true ? rtrim($safeMessage, '. ') .': ' : '') . $messageString,
 						'details' => (!empty($this->internalInfo) ?  (is_string($this->internalInfo) ? $this->internalInfo : $this->jsonEncodeCleaned($this->internalInfo))  : null),
 						'timestamp' => gmdate('Y-m-d H:i:s', $errorTimestamp),
 						'url' => $url,
@@ -279,7 +282,12 @@ class UserException extends \yii\base\UserException {
 					])->execute();
 
 				$errorID = $dbConn->getLastInsertID();
-				$fileLog = 'All details registered in database with error code '. $this->errorCode .' (errorID '. $errorID .').';
+
+				$fileLog = '';
+				if ($safeMessage) {
+					$fileLog .= ($safeMessage === true ? $messageString : $safeMessage) ."\r\n";
+				}
+				$fileLog .= 'All details registered in database with error code '. $this->errorCode .' (errorID '. $errorID .').';
 
 				// Delete expired errors once per session
 				if (Yii::$app->has('session')) {
@@ -297,7 +305,7 @@ class UserException extends \yii\base\UserException {
 				}
 			} else {
 				$fileLog = "----------------------------------------------------------------------------- ". $errorTimestampRead ." -----------------------------------------------------------------------------\r\n\r\n";
-				$fileLog .= $messageString ."\r\n";
+				$fileLog .= ($safeMessage && $safeMessage !== true ? rtrim($safeMessage, '. ') .': ' : '') . $messageString ."\r\n";
 				$fileLog .= "\r\nError Code: ". $this->errorCode;
 				$fileLog .= "\r\nURL: ". $_SERVER['REQUEST_METHOD'] ." ". $host . $url;
 				$fileLog .= "\r\nReferer: ". @$_SERVER['HTTP_REFERER'];
@@ -354,10 +362,17 @@ class UserException extends \yii\base\UserException {
 					}
 				}
 
+				$subject = $severe .' in '. Yii::$app->id .' (instant-notif)';
+				if ($safeMessage !== null) {
+					$effSafeMessage = $safeMessage === true ? $messageString : $safeMessage;
+					$effSafeMessage = preg_split('/\r\n|\r|\n/', $effSafeMessage, 2)[0];
+					$effSafeMessage = mb_substr($effSafeMessage, 0, 200);
+					$subject .= ': '. $effSafeMessage;
+				}
 				Yii::$app->mailer->compose()
 					->setFrom($senderAddress)
 					->setTo($recipientAddress)
-					->setSubject($severe .' in '. Yii::$app->id .' (instant-notif)')
+					->setSubject($subject)
 					->setTextBody($fileLog . PHP_EOL . PHP_EOL . Common::getScriptReference())
 					->send();
 			} catch (\Exception $e) {
