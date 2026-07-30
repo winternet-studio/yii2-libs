@@ -75,3 +75,11 @@ appJS.showModal({
 ```
 
 See the source code to understand how and why to use these libraries.
+
+Tests
+-----
+
+Run `composer install` first to install the dev dependencies (PHPUnit and Yii2 itself),
+then run the test suite with `composer test`.
+
+Run specific test: `composer test -- tests/UserExceptionTest.php`
