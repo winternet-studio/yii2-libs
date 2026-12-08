@@ -253,7 +253,7 @@ class Result extends Component implements \JsonSerializable {
 		}
 
 		// Go through each attribute of the model and add any errors we have for them
-		$modelAttributes = $model->getAttributes();
+		$modelAttributes = array_keys($model->getAttributes());
 		foreach ($modelAttributes as $modelAttribute) {
 			if ($onlyAttributes === null || in_array($modelAttribute, $onlyAttributes))
 			if (!empty($this->errorMessages[$modelAttribute])) {
